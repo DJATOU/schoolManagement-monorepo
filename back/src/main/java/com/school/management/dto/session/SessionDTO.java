@@ -55,7 +55,8 @@ public class SessionDTO {
     @JsonProperty("roomName") // Add room name
     private String roomName;
 
-    @NotNull(message = "Series ID is required")
+    // Facultatif à la création : la série est choisie et nommée par le serveur
+    // (SeriesRolloverService), une valeur envoyée par le client est ignorée.
     @JsonProperty("sessionSeriesId")
     private Long sessionSeriesId;
 

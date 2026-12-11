@@ -6,12 +6,10 @@ import { SessionService } from '../../../services/SessionService';
 import { TeacherService } from '../../../services/teacher.service';
 import { GroupService } from '../../../services/group.service';
 import { RoomService } from '../../../services/room.service';
-import { SeriesService } from '../../../services/series.service';
 import { SummaryDialogComponent } from '../../summary-dialog/summary-dialog.component';
 import { Teacher } from '../../../models/teacher/teacher';
 import { Group } from '../../../models/group/group';
 import { Room } from '../../../models/room/room';
-import { SessionSeries } from '../../../models/sessionSerie/sessionSerie';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -68,7 +66,6 @@ export class SessionFormComponent implements OnInit {
   teachers: Teacher[] = [];
   groups: Group[] = [];
   rooms: Room[] = [];
-  series: SessionSeries[] = [];
 
   // Format d'heure des timepickers : 24h en français, 12h (AM/PM) en anglais.
   timeFormat: 12 | 24 = 24;
@@ -109,7 +106,6 @@ export class SessionFormComponent implements OnInit {
     private teacherService: TeacherService,
     private groupService: GroupService,
     private roomService: RoomService,
-    private seriesService: SeriesService,
     public dialog: MatDialog,
     private snackBar: MatSnackBar,
     private translate: TranslateService
@@ -310,7 +306,10 @@ export class SessionFormComponent implements OnInit {
                     // et les rattache aux séries du groupe.
                     this.submitRecurrence(submissionData);
                 } else {
-                    this.processSeriesCreationOrSubmission(submissionData);
+                    // La séance part seule : le serveur la rattache à la série en cours du
+                    // groupe ou en ouvre une, nommée d'après la date de la séance. Le
+                    // navigateur ne crée plus de série.
+                    this.submitSession(submissionData);
                 }
             });
         } else {
@@ -540,90 +539,6 @@ private prepareSubmissionData(): any {
     console.log('Prepared submission data:', submissionData);
     return submissionData;
 }
-
-private processSeriesCreationOrSubmission(submissionData: any): void {
-  this.groupService.getGroupById(submissionData.groupId).subscribe(group => {
-      const totalSessionsPerSeries = group.sessionNumberPerSerie;
-
-      this.seriesService.getSessionSeriesByGroupId(submissionData.groupId).subscribe(series => {
-          console.log('Existing series for group:', series);
-
-          this.findOrCreateSeries(submissionData, series, totalSessionsPerSeries);
-      });
-  });
-}
-
-private findOrCreateSeries(submissionData: any, series: any[], totalSessionsPerSeries: number): void {
-  let seriesFound = false;
-
-  series.forEach(existingSeries => {
-      this.sessionService.getSessionsBySeriesId(existingSeries.id).subscribe(sessions => {
-          const sessionCount = sessions.length;
-          console.log(`Checking series: ${existingSeries.name} (ID: ${existingSeries.id}) - Session Count: ${sessionCount}`);
-
-          if (sessionCount < totalSessionsPerSeries) {
-              console.log(`Found available series: ${existingSeries.name} with ID: ${existingSeries.id}`);
-              submissionData.sessionSeriesId  = existingSeries.id;
-              this.submitSession(submissionData);
-              seriesFound = true;
-          }
-
-          if (!seriesFound && existingSeries === series[series.length - 1]) {
-              // Si aucune série n'a été trouvée ou toutes les séries sont pleines
-              console.log('No available series found or all series are full, creating a new series.');
-              this.createAndAssignNewSeries(submissionData, totalSessionsPerSeries);
-          }
-      });
-  });
-
-  if (!series.length) {
-      // Si aucune série n'existe, en créer une nouvelle
-      this.createAndAssignNewSeries(submissionData, totalSessionsPerSeries);
-  }
-}
-
-private createAndAssignNewSeries(submissionData: any, totalSessionsPerSeries: number): void {
-    // La série est datée par la séance qui la déclenche : c'est cette date qui détermine
-    // le mois du nom généré par le serveur.
-    const newSeriesData = this.constructSeriesData(
-        submissionData.groupId, totalSessionsPerSeries, submissionData.sessionTimeStart);
-
-    this.seriesService.createSeries(newSeriesData).subscribe(newSeries => {
-        console.log(`New series created: ${newSeries.name} with ID: ${newSeries.id}`);
-        submissionData.sessionSeriesId  = newSeries.id;
-        this.submitSession(submissionData);
-    });
-}
-
-/**
- * Prépare la création d'une série.
- *
- * <p>La série démarre à la date de la <strong>première séance</strong> qu'elle va contenir,
- * et non à la date de création : une séance planifiée en septembre saisie en août doit
- * appartenir à la série de septembre.</p>
- *
- * <p>Le nom n'est volontairement pas composé ici. Le serveur le calcule à partir de cette
- * date de début et du numéro de séquence du groupe. L'ancienne version le fabriquait
- * localement avec {@code toLocaleString('default', { month: 'long' })} : le nom dépendait
- * donc de la langue du navigateur (« August » ou « août » selon le poste), ne pouvait plus
- * être traduit une fois enregistré, et divergeait du format du backend.</p>
- */
-private constructSeriesData(groupId: number, totalSessionsPerSeries: number, firstSessionStart: string): SessionSeries {
-  const start = new Date(firstSessionStart);
-  const end = new Date(start);
-  end.setMonth(end.getMonth() + 1);
-
-  return {
-      groupId: groupId,
-      totalSessions: totalSessionsPerSeries,
-      sessionsCompleted: 0,
-      numberOfSessionsCreated: 0, // Initialisation à 0
-      // name omis : nommage assuré par le serveur (SeriesNamingService).
-      serieTimeStart: start.toISOString(),
-      serieTimeEnd: end.toISOString(),
-  } as SessionSeries;
-}
-
 
 private submitSession(submissionData: any): void {
     console.log('Submitting session with data:', submissionData);
